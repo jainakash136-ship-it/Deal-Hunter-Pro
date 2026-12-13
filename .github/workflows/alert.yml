@@ -1,3 +1,4 @@
+
 name: Deal Hunter Auto Alert
 
 on:
@@ -10,15 +11,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-           - name: Test Telegram
-        env:
-          BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: |
-          curl -sS -X POST \
-            "https://api.telegram.org/bot${BOT_TOKEN}/sendMessage" \
-            --data-urlencode "chat_id=${CHAT_ID}" \
-            --data-urlencode "text=Deal Hunter Pro Connected Successfully!" - name: Checkout
+      - name: Checkout
         uses: actions/checkout@v4
 
       - name: Setup Python
@@ -28,6 +21,16 @@ jobs:
 
       - name: Install requirements
         run: pip install -r requirements.txt
+
+      - name: Test Telegram
+        env:
+          BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          curl -sS -X POST \
+            "https://api.telegram.org/bot${BOT_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${CHAT_ID}" \
+            --data-urlencode "text=Deal Hunter Pro Connected Successfully!"
 
       - name: Run Deal Hunter
         env:
