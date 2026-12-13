@@ -1,0 +1,12 @@
+[
+  {
+    "name": "Product 1",
+    "url": "PASTE_PRODUCT_LINK_HERE",
+    "target_price": 1000
+  },
+  {
+    "name": "Product 2",
+    "url": "PASTE_PRODUCT_LINK_HERE",
+    "target_price": 500
+  }
+]
