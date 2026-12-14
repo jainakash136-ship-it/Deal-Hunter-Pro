@@ -25,6 +25,17 @@ jobs:
       - name: Run Deal Hunter
         run: python main.py
 
+      - name: Check Telegram Token
+        env:
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+        run: |
+          if [ -z "$BOT_TOKEN" ]; then
+            echo "TOKEN IS EMPTY"
+            exit 1
+          else
+            echo "TOKEN IS PRESENT"
+          fi
+
       - name: Send Telegram Test Alert
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
