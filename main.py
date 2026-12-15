@@ -1,82 +1,142 @@
+
 import os
 import json
+import re
 import requests
 from bs4 import BeautifulSoup
+from urllib.parse import quote
 
 BOT_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
 CHAT_ID = os.environ["TELEGRAM_CHAT_ID"]
 
-def send_alert(message):
-    url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
-    requests.post(url, data={
-        "chat_id": CHAT_ID,
-        "text": message
-    }, timeout=20)
+SEARCH_TERMS = [
+    "mobile",
+    "laptop",
+    "electronics",
+    "home appliances",
+    "shoes",
+    "watches",
+    "fashion",
+    "furniture"
+]
 
-def get_price(url):
+SEEN_FILE = "seen_deals.json"
+
+def load_seen():
+    try:
+        with open(SEEN_FILE, "r") as f:
+            return set(json.load(f))
+    except:
+        return set()
+
+def save_seen(seen):
+    with open(SEEN_FILE, "w") as f:
+        json.dump(list(seen), f)
+
+def send_telegram(message):
+    url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
+    response = requests.post(
+        url,
+        data={"chat_id": CHAT_ID, "text": message},
+        timeout=20
+    )
+    response.raise_for_status()
+    result = response.json()
+    if not result.get("ok"):
+        raise RuntimeError("Telegram message failed")
+
+def find_deals(keyword):
+    url = "https://www.flipkart.com/search?q=" + quote(keyword)
+
     headers = {
-        "User-Agent": "Mozilla/5.0"
+        "User-Agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+            "AppleWebKit/537.36 Chrome/120.0 Safari/537.36"
+        )
     }
 
-    response = requests.get(
-        url, headers=headers, timeout=20
-    )
+    response = requests.get(url, headers=headers, timeout=25)
     response.raise_for_status()
 
     soup = BeautifulSoup(response.text, "html.parser")
+    deals = []
 
-    meta = soup.find(
-        "meta", property="product:price:amount"
-    )
+    cards = soup.select("._1AtVbE, ._2kHMtA, ._4ddWXP, ._1xHGtK")
 
-    if meta and meta.get("content"):
-        return float(meta["content"])
+    for card in cards:
+        link = card.select_one("a[href]")
+        price_tag = card.select_one("._30jeq3")
+        old_price_tag = card.select_one("._3I9_wc")
 
-    for script in soup.find_all(
-        "script", type="application/ld+json"
-    ):
-        try:
-            data = json.loads(script.string or script.get_text())
-            items = data if isinstance(data, list) else [data]
-
-            for item in items:
-                offers = item.get("offers", {})
-                if isinstance(offers, list):
-                    offers = offers[0]
-
-                price = offers.get("price")
-                if price:
-                    return float(price)
-        except Exception:
+        if not link or not price_tag or not old_price_tag:
             continue
 
-    return None
+        title_tag = card.select_one("._4rR01T, .s1Q9rs")
+        title = (
+            title_tag.get_text(" ", strip=True)
+            if title_tag else link.get("title", "Flipkart Product")
+        )
+
+        def get_price(tag):
+            digits = re.sub(r"[^\d]", "", tag.get_text())
+            return int(digits) if digits else 0
+
+        price = get_price(price_tag)
+        old_price = get_price(old_price_tag)
+
+        if price <= 0 or old_price <= price:
+            continue
+
+        discount = round((old_price - price) * 100 / old_price)
+
+        if discount >= 80:
+            product_url = link.get("href", "")
+            if product_url.startswith("/"):
+                product_url = "https://www.flipkart.com" + product_url
+
+            deals.append({
+                "title": title,
+                "price": price,
+                "old_price": old_price,
+                "discount": discount,
+                "url": product_url
+            })
+
+    return deals
 
 def main():
-    with open("products.json", encoding="utf-8") as f:
-        products = json.load(f)
+    seen = load_seen()
+    found = 0
 
-    for product in products:
+    for keyword in SEARCH_TERMS:
         try:
-            price = get_price(product["url"])
+            deals = find_deals(keyword)
 
-            if price is None:
-                print("Price not found:", product["name"])
-                continue
+            for deal in deals:
+                deal_id = deal["url"]
 
-            print(product["name"], price)
+                if deal_id in seen:
+                    continue
 
-            if price <= product["target_price"]:
-                send_alert(
-                    f"🔥 DEAL ALERT!\n"
-                    f"{product['name']}\n"
-                    f"Price: ₹{price}\n"
-                    f"Target: ₹{product['target_price']}\n"
-                    f"{product['url']}"
+                message = (
+                    "🔥 FLIPKART DEAL ALERT 🔥\n\n"
+                    f"Product: {deal['title']}\n"
+                    f"Old Price: ₹{deal['old_price']}\n"
+                    f"Current Price: ₹{deal['price']}\n"
+                    f"Discount: {deal['discount']}%\n\n"
+                    f"Buy Link: {deal['url']}\n\n"
+                    "Deal Hunter Pro"
                 )
 
+                send_telegram(message)
+                seen.add(deal_id)
+                found += 1
+
         except Exception as e:
-            print("Error:", e)
+            print(f"Search failed for {keyword}: {e}")
+
+    save_seen(seen)
+    print(f"New deals sent: {found}")
 
 if __name__ == "__main__":
     main()
