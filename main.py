@@ -62,7 +62,7 @@ def find_deals(keyword):
     deals = []
 
     cards = soup.select("._1AtVbE, ._2kHMtA, ._4ddWXP, ._1xHGtK")
-
+print(f"{keyword}: Product cards found = {len(cards)}")
     for card in cards:
         link = card.select_one("a[href]")
         price_tag = card.select_one("._30jeq3")
