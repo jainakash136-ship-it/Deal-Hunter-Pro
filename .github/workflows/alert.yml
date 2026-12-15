@@ -2,58 +2,45 @@
 name: Deal Hunter Auto Alert
 
 on:
-  schedule:
-    - cron: '*/30 * * * *'
   workflow_dispatch:
+  schedule:
+    - cron: "*/30 * * * *"
 
 jobs:
   run:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout Repository
+      - name: Checkout
         uses: actions/checkout@v4
 
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: "3.11"
 
-      - name: Install Requirements
+      - name: Install requirements
         run: pip install -r requirements.txt
+
+      - name: Test Telegram
+        env:
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          if [ -z "$BOT_TOKEN" ]; then
+            echo "BOT_TOKEN is EMPTY"
+            exit 1
+          fi
+          if [ -z "$CHAT_ID" ]; then
+            echo "CHAT_ID is EMPTY"
+            exit 1
+          fi
+          curl -sS -X POST "https://api.telegram.org/bot${BOT_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${CHAT_ID}" \
+            --data-urlencode "text=Deal Hunter Pro Connected Successfully!"
 
       - name: Run Deal Hunter
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python main.py
-
-      - name: Check Telegram Token
-        env:
-          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
-        run: |
-          if [ -z "$BOT_TOKEN" ]; then
-            echo "TOKEN IS EMPTY"
-            exit 1
-          else
-            echo "TOKEN IS PRESENT"
-          fi
-
-      - name: Send Telegram Test Alert
-        env:
-          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
-          CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: |
-          set -e
-          if [ -z "$BOT_TOKEN" ]; then
-            echo "BOT_TOKEN is missing"
-            exit 1
-          fi
-          if [ -z "$CHAT_ID" ]; then
-            echo "CHAT_ID is missing"
-            exit 1
-          fi
-          curl --fail-with-body -sS -X POST \
-            "https://api.telegram.org/bot${BOT_TOKEN}/sendMessage" \
-            --data-urlencode "chat_id=${CHAT_ID}" \
-            --data-urlencode "text=Deal Hunter Pro Connected Successfully!"
