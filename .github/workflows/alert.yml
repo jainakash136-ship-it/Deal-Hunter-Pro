@@ -31,13 +31,15 @@ jobs:
             echo "BOT_TOKEN is EMPTY"
             exit 1
           fi
+
           if [ -z "$CHAT_ID" ]; then
             echo "CHAT_ID is EMPTY"
             exit 1
           fi
+
           curl -sS -X POST "https://api.telegram.org/bot${BOT_TOKEN}/sendMessage" \
             --data-urlencode "chat_id=${CHAT_ID}" \
-            --data-urlencode "text=Deal Hunter Pro Connected Successfully!"
+            --data-urlencode "text=Deal Hunter Pro Connected Successfully! Flipkart: https://www.flipkart.com/"
 
       - name: Run Deal Hunter
         env:
