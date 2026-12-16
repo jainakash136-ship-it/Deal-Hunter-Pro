@@ -8,7 +8,7 @@ import requests
 from bs4 import BeautifulSoup
 from urllib.parse import quote, urljoin
 
-# ---------------- SETTINGS ----------------
+# =============== SETTINGS ===============
 
 BOT_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
 CHAT_ID = os.environ["TELEGRAM_CHAT_ID"]
@@ -45,7 +45,7 @@ session = requests.Session()
 session.headers.update(HEADERS)
 
 
-# ---------------- HELPERS ----------------
+# =============== HELPERS ===============
 
 def money(value):
     if value is None:
@@ -60,15 +60,15 @@ def money(value):
 
 def load_seen():
     try:
-        with open(SEEN_FILE, "r", encoding="utf-8") as file:
-            return set(json.load(file))
+        with open(SEEN_FILE, "r", encoding="utf-8") as f:
+            return set(json.load(f))
     except (FileNotFoundError, json.JSONDecodeError):
         return set()
 
 
 def save_seen(seen):
-    with open(SEEN_FILE, "w", encoding="utf-8") as file:
-        json.dump(list(seen), file)
+    with open(SEEN_FILE, "w", encoding="utf-8") as f:
+        json.dump(list(seen), f)
 
 
 def send_telegram(message):
@@ -86,9 +86,8 @@ def send_telegram(message):
 
     response.raise_for_status()
 
-    result = response.json()
-    if not result.get("ok"):
-        raise RuntimeError("Telegram rejected the message")
+    if not response.json().get("ok"):
+        raise RuntimeError("Telegram message failed")
 
 
 def add_deal(deals, title, price, old_price, product_url):
@@ -98,7 +97,9 @@ def add_deal(deals, title, price, old_price, product_url):
     if not title or price <= 0 or old_price <= price:
         return
 
-    discount = round((old_price - price) * 100 / old_price)
+    discount = round(
+        (old_price - price) * 100 / old_price
+    )
 
     if discount < MIN_DISCOUNT:
         return
@@ -115,7 +116,7 @@ def add_deal(deals, title, price, old_price, product_url):
     })
 
 
-# ---------------- JSON-LD SCANNER ----------------
+# =============== JSON-LD SCANNER ===============
 
 def scan_jsonld(soup):
     deals = []
@@ -137,6 +138,7 @@ def scan_jsonld(soup):
 
         if is_product:
             offers = data.get("offers", {})
+
             if isinstance(offers, list):
                 offers = offers[0] if offers else {}
 
@@ -144,9 +146,11 @@ def scan_jsonld(soup):
                 title = data.get("name", "")
                 url = data.get("url", "")
                 price = offers.get("price", "")
-
                 old_price = 0
-                specifications = offers.get("priceSpecification", [])
+
+                specifications = offers.get(
+                    "priceSpecification", []
+                )
 
                 if isinstance(specifications, dict):
                     specifications = [specifications]
@@ -155,7 +159,10 @@ def scan_jsonld(soup):
                     if not isinstance(spec, dict):
                         continue
 
-                    price_type = str(spec.get("priceType", "")).lower()
+                    price_type = str(
+                        spec.get("priceType", "")
+                    ).lower()
+
                     if "list" in price_type or "msrp" in price_type:
                         old_price = spec.get("price", 0)
 
@@ -163,17 +170,26 @@ def scan_jsonld(soup):
                     product_url = urljoin(
                         "https://www.flipkart.com", url
                     )
+
                     add_deal(
-                        deals, title, price, old_price, product_url
+                        deals,
+                        title,
+                        price,
+                        old_price,
+                        product_url
                     )
 
         for value in data.values():
             if isinstance(value, (dict, list)):
                 walk(value)
 
-    for script in soup.select('script[type="application/ld+json"]'):
+    for script in soup.select(
+        'script[type="application/ld+json"]'
+    ):
         try:
-            data = json.loads(script.string or script.get_text())
+            data = json.loads(
+                script.string or script.get_text()
+            )
             walk(data)
         except (json.JSONDecodeError, TypeError):
             continue
@@ -181,19 +197,51 @@ def scan_jsonld(soup):
     return deals
 
 
-# ---------------- HTML SCANNER ----------------
+# =============== HTML SCANNER + DEBUG ===============
 
 def scan_html(soup):
     deals = []
-    checked_urls = set()
 
     product_links = soup.select('a[href*="/p/"]')
 
     print("Product Links Found:", len(product_links))
 
+    # DEBUG: Print first three product cards
+    for link in product_links[:3]:
+
+        print("\n========== DEBUG PRODUCT ==========")
+
+        print(
+            "DEBUG TITLE:",
+            link.get_text(" ", strip=True)[:200]
+        )
+
+        print(
+            "DEBUG LINK:",
+            link.get("href")
+        )
+
+        parent = link
+
+        for _ in range(5):
+            if parent.parent:
+                parent = parent.parent
+
+        print("DEBUG PRODUCT DATA:")
+        print(
+            parent.get_text(" ", strip=True)[:700]
+        )
+
+        print("===================================")
+
+    checked_urls = set()
+
     for link in product_links:
         href = link.get("href", "")
-        product_url = urljoin("https://www.flipkart.com", href)
+
+        product_url = urljoin(
+            "https://www.flipkart.com", href
+        )
 
         if product_url in checked_urls:
             continue
@@ -214,19 +262,20 @@ def scan_html(soup):
             if parent.parent:
                 parent = parent.parent
 
-            text = parent.get_text(" ", strip=True)
-
-            # Find current price
             price_tags = parent.select(
                 '[class*="price"], [class*="Price"]'
             )
 
             current_price = 0
-            for tag in price_tags:
-                classes = " ".join(tag.get("class", [])).lower()
 
-                if any(word in classes for word in
-                       ["strike", "mrp", "old", "original"]):
+            for tag in price_tags:
+                classes = " ".join(
+                    tag.get("class", [])
+                ).lower()
+
+                if any(word in classes for word in [
+                    "strike", "mrp", "old", "original"
+                ]):
                     continue
 
                 found = re.search(
@@ -235,10 +284,11 @@ def scan_html(soup):
                 )
 
                 if found:
-                    current_price = money(found.group(1))
+                    current_price = money(
+                        found.group(1)
+                    )
                     break
 
-            # Find old price only in struck-through elements
             old_price = 0
 
             old_tags = parent.select(
@@ -254,7 +304,9 @@ def scan_html(soup):
                 )
 
                 if found:
-                    old_price = money(found.group(1))
+                    old_price = money(
+                        found.group(1)
+                    )
                     break
 
             if current_price and old_price:
@@ -270,23 +322,30 @@ def scan_html(soup):
     return deals
 
 
-# ---------------- FLIPKART SEARCH ----------------
+# =============== FLIPKART SEARCH ===============
 
 def find_deals(keyword):
     search_url = (
-        "https://www.flipkart.com/search?q=" + quote(keyword)
+        "https://www.flipkart.com/search?q="
+        + quote(keyword)
     )
 
     print("\nSearching:", keyword)
 
-    response = session.get(search_url, timeout=35)
+    response = session.get(
+        search_url,
+        timeout=35
+    )
 
     print("HTTP Status:", response.status_code)
     print("Page Size:", len(response.text))
 
     response.raise_for_status()
 
-    soup = BeautifulSoup(response.text, "html.parser")
+    soup = BeautifulSoup(
+        response.text,
+        "html.parser"
+    )
 
     page_title = (
         soup.title.get_text(strip=True)
@@ -295,26 +354,39 @@ def find_deals(keyword):
 
     print("Page Title:", page_title)
 
-    deals = scan_jsonld(soup)
-    print("JSON-LD Deals:", len(deals))
+    jsonld_deals = scan_jsonld(soup)
+
+    print(
+        "JSON-LD Deals:",
+        len(jsonld_deals)
+    )
 
     html_deals = scan_html(soup)
-    print("HTML Deals:", len(html_deals))
+
+    print(
+        "HTML Deals:",
+        len(html_deals)
+    )
 
     all_deals = {}
-    for deal in deals + html_deals:
+
+    for deal in jsonld_deals + html_deals:
         all_deals[deal["url"]] = deal
 
     result = list(all_deals.values())
 
-    print("Product Deals Found:", len(result))
+    print(
+        "Product Deals Found:",
+        len(result)
+    )
 
     return result
 
 
-# ---------------- MAIN PROGRAM ----------------
+# =============== MAIN PROGRAM ===============
 
 def main():
+
     seen = load_seen()
     new_seen = set(seen)
 
@@ -328,12 +400,17 @@ def main():
     print("================================")
 
     for keyword in SEARCH_TERMS:
+
         try:
             deals = find_deals(keyword)
 
-            print("Eligible Deals:", len(deals))
+            print(
+                "Eligible Deals:",
+                len(deals)
+            )
 
             for deal in deals:
+
                 deal_id = deal["url"]
 
                 if deal_id in new_seen:
@@ -353,21 +430,36 @@ def main():
 
                 try:
                     send_telegram(message)
+
                     new_seen.add(deal_id)
                     total_sent += 1
 
-                    print("TELEGRAM ALERT SENT:", deal["title"])
+                    print(
+                        "TELEGRAM ALERT SENT:",
+                        deal["title"]
+                    )
 
                     time.sleep(1)
 
                 except Exception as error:
-                    print("Telegram Error:", error)
+                    print(
+                        "Telegram Error:",
+                        error
+                    )
 
         except requests.RequestException as error:
-            print("FLIPKART REQUEST ERROR:", keyword, error)
+            print(
+                "FLIPKART REQUEST ERROR:",
+                keyword,
+                error
+            )
 
         except Exception as error:
-            print("SEARCH ERROR:", keyword, error)
+            print(
+                "SEARCH ERROR:",
+                keyword,
+                error
+            )
 
     save_seen(new_seen)
 
